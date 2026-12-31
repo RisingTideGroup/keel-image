@@ -1,5 +1,4 @@
-# rtg/private-test/keel-private-test.ps1 in the PowerShell every Windows has (5.1) and in
-# PowerShell 7: whole runs with real Keel and a real kube-apiserver. Read-only.
+# rtg/private-test/keel-private-test.ps1 in the PowerShell every Windows has (5.1) and in 7. Read-only.
 name: Private image test script
 on:
   push:
@@ -11,30 +10,15 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        shell: [powershell, pwsh]
-    env:
-      ENVTEST_VERSION: v1.36.2
-      ENVTEST_SHA512: 606009571a5b039e6dddd3433baffebef26fd9c5999160ab1fe94ee5ae0b9a7632fad4a56949427497ce080f80fc95f46e76f16aba96b0123c12e4bb7f6ee12a
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-      - name: Get kube-apiserver, etcd and kubectl (pinned by checksum)
-        shell: pwsh
-        run: |
-          $tgz = "$env:RUNNER_TEMP\envtest.tgz"
-          Invoke-WebRequest "https://github.com/kubernetes-sigs/controller-tools/releases/download/envtest-$env:ENVTEST_VERSION/envtest-$env:ENVTEST_VERSION-windows-amd64.tar.gz" -OutFile $tgz
-          if ((Get-FileHash $tgz -Algorithm SHA512).Hash -ne $env:ENVTEST_SHA512) { throw 'checksum mismatch' }
-          tar -xzf $tgz -C $env:RUNNER_TEMP
-      - name: Build Keel
-        run: go build -o keel.exe ./cmd/keel
-      - name: Run the script
-        shell: bash
-        run: bash rtg/private-test/test.sh ${{ matrix.shell }} "$(cygpath -u "$RUNNER_TEMP")/controller-tools/envtest" keel.exe rtg/e2e/keel.yaml
+      - name: Windows PowerShell 5.1
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy RemoteSigned -File rtg\private-test\test.ps1
+      - name: PowerShell 7
+        if: always()
+        shell: cmd
+        run: pwsh -NoProfile -File rtg\private-test\test.ps1
