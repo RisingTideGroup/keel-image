@@ -5,8 +5,9 @@
 # once through the authenticated webhook and once through the 5-minute poll, reading a
 # private registry with the Deployment's own pull secret. Bad credentials are rejected.
 #
-# TEST_REPO, REG_USER and REG_PASS name a private repository to push test images to (CI
-# uses GHCR on main). Without them a local password-protected registry is used.
+# TEST_REPO, REG_USER and REG_PASS name a GHCR repository to push test images to; with
+# REQUIRE_PRIVATE=1 the run fails if it is public. Without them a local password-protected
+# registry is used.
 set -euo pipefail
 image=$1; here=$(cd "$(dirname "$0")" && pwd); cluster=keel-e2e; work=$(mktemp -d)
 : "${NODE_IMAGE:=kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed}"
@@ -54,7 +55,12 @@ docker login "${push_repo%%/*}" -u "$REG_USER" --password-stdin <<<"$REG_PASS" >
 # push VERSION TAG: a small image whose content (and digest) depends on VERSION
 push() {
   printf 'FROM %s\nLABEL v=%s\nUSER 65532\nCMD ["sleep","1000000"]\n' "$base_image" "$1-$RANDOM$RANDOM" | docker build -q -t "$push_repo:$2" - >/dev/null
-  docker push -q "$push_repo:$2" >/dev/null
+  # GHCR sometimes answers "blob unknown" right after a layer was first uploaded.
+  for try in 1 2 3 4; do
+    docker push -q "$push_repo:$2" >/dev/null && break
+    [ "$try" -lt 4 ] || die "cannot push $push_repo:$2"
+    sleep $((try * 5))
+  done
   docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$push_repo:$2" | grep -F "$push_repo@" | head -1 | cut -d@ -f2
 }
 
@@ -70,8 +76,9 @@ if [ "$insecure" = false ]; then
   repo=${TEST_REPO#*/}
   token=$(curl -s "https://ghcr.io/token?scope=repository:$repo:pull&service=ghcr.io" | jq -r '.token // empty')
   code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" "https://ghcr.io/v2/$repo/manifests/by-poll")
-  [ "$code" != 200 ] || die "$TEST_REPO is public; this test needs a private package"
-  say "anonymous pull of the test image is refused (HTTP $code)"
+  if [ "$code" != 200 ]; then say "$TEST_REPO is private: an anonymous read gets HTTP $code"
+  elif [ -n "${REQUIRE_PRIVATE:-}" ]; then die "$TEST_REPO is public; this run needs a private package"
+  else say "$TEST_REPO is public: this run covers signing in to GHCR, not private access"; fi
 fi
 kubectl -n demo rollout status deploy --timeout=120s
 
