@@ -1,0 +1,133 @@
+# How Keel runs on our clusters: restricted Pod Security, UID/GID 666, read-only root,
+# no capabilities, 256Mi, cluster-wide read of workloads, update only on named
+# Deployments, and read only on the named pull secret. rtg/e2e.sh applies this file
+# (with IMAGE_REF and the test password filled in), so CI proves the image works this way.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: keel
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: keel
+  namespace: keel
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: keel-read-workloads
+rules:
+  - apiGroups: [""]
+    resources: [namespaces, nodes, pods]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets]
+    verbs: [get, list, watch]
+  - apiGroups: [batch]
+    resources: [cronjobs]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: keel-read-workloads
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: keel-read-workloads
+subjects:
+  - kind: ServiceAccount
+    name: keel
+    namespace: keel
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: keel-update-named
+  namespace: demo
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [by-poll, by-webhook]
+    verbs: [update]
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [pull-secret]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: keel-update-named
+  namespace: demo
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: keel-update-named
+subjects:
+  - kind: ServiceAccount
+    name: keel
+    namespace: keel
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: keel-auth
+  namespace: keel
+stringData:
+  BASIC_AUTH_USER: ci
+  BASIC_AUTH_PASSWORD: WEBHOOK_PASSWORD
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keel
+  namespace: keel
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: keel}
+  template:
+    metadata:
+      labels: {app: keel}
+    spec:
+      serviceAccountName: keel
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 666
+        runAsGroup: 666
+        fsGroup: 666
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: keel
+          image: IMAGE_REF
+          imagePullPolicy: IfNotPresent
+          env:
+            - {name: AUTHENTICATED_WEBHOOKS, value: "true"}
+            - {name: INSECURE_REGISTRY, value: "INSECURE"}
+          envFrom:
+            - secretRef: {name: keel-auth}
+          ports:
+            - {name: http, containerPort: 9300}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            initialDelaySeconds: 30
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: data, emptyDir: {}}
+        - {name: tmp, emptyDir: {}}

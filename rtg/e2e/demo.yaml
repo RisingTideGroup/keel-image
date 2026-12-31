@@ -1,0 +1,24 @@
+# NAME is by-poll, by-webhook or not-allowed (Keel may not update the last one).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: NAME
+  namespace: demo
+  annotations:
+    keel.sh/policy: force
+    keel.sh/matchTag: "true"
+    keel.sh/trigger: poll
+    keel.sh/pollSchedule: "@every 5m"
+spec:
+  selector:
+    matchLabels: {app: NAME}
+  template:
+    metadata:
+      labels: {app: NAME}
+    spec:
+      terminationGracePeriodSeconds: 1
+      imagePullSecrets: [{name: pull-secret}]
+      containers:
+        - name: app
+          image: TEST_REPO:NAME
+          imagePullPolicy: Always

@@ -1,0 +1,78 @@
+# Monday check, by schedule or by hand. Changes nothing; a finding fails the run (GitHub
+# mails the person who last edited the schedule) and the details are in the run summary.
+#   published image: Trivy, MEDIUM or higher (new CVEs appear after publishing)
+#   source:          govulncheck, npm audit, accepted findings about to expire
+#   upstream:        a newer keel-hq/keel release than the one we build
+name: Weekly check
+
+on:
+  schedule:
+    - cron: "37 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TRIVY_VERSION: "0.76.1"
+  TRIVY_SHA256: "c7cbe3137fb8a48a17574bede3dd6beb16742d1e9772929940fc90082c39d9c0"
+  GOVULNCHECK_VERSION: "v1.11.0"
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: rtg/main
+          persist-credentials: false
+      - name: Go version the Dockerfile builds with
+        run: |
+          echo "GOV=$(grep -oE '^FROM golang:[0-9]+\.[0-9]+\.[0-9]+' Dockerfile | cut -d: -f2)" >> "$GITHUB_ENV"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GOV }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Newest upstream release
+        if: always()
+        run: |
+          . rtg/version.env
+          latest=$(git ls-remote --tags --refs https://github.com/keel-hq/keel | sed 's|.*refs/tags/||' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          [ -n "$latest" ] || { echo "::error::could not list upstream releases"; exit 1; }
+          echo "- upstream: we build $KEEL_VERSION, newest release is $latest" >> "$GITHUB_STEP_SUMMARY"
+          [ "$latest" = "$KEEL_VERSION" ] || { echo "::error::keel $latest is out; we build $KEEL_VERSION"; exit 1; }
+      - name: Published image (Trivy)
+        if: always()
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/trivy"; mkdir -p "$bin"
+          curl -sSfL -o "$bin/trivy.tgz" "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  $bin/trivy.tgz" | sha256sum -c -
+          tar -xzf "$bin/trivy.tgz" -C "$bin" trivy
+          . rtg/version.env
+          ref="ghcr.io/$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')/keel-image:$KEEL_VERSION-rtg.$RTG_REVISION"
+          python3 rtg/exceptions.py trivyignore "$RUNNER_TEMP/ignore.yaml"
+          code=0; "$bin/trivy" image --image-src remote --scanners vuln --severity MEDIUM,HIGH,CRITICAL \
+            --ignorefile "$RUNNER_TEMP/ignore.yaml" --show-suppressed --exit-code 1 "$ref" > trivy.txt || code=$?
+          { echo "- $ref: $([ $code = 0 ] && echo clean || echo '**findings or scan error**')"; echo '```'; head -c 60000 trivy.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $code
+      - name: Source (govulncheck, npm audit)
+        if: always()
+        run: |
+          set -uo pipefail
+          fail=0
+          go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}"
+          "$(go env GOPATH)/bin/govulncheck" ./cmd/keel > vuln.txt 2>&1 || fail=1
+          { echo "- govulncheck:"; echo '```'; tail -40 vuln.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          (cd ui && npm audit --json > "$RUNNER_TEMP/audit.json") || true
+          python3 rtg/exceptions.py npm "$RUNNER_TEMP/audit.json" 2>&1 | tee -a "$GITHUB_STEP_SUMMARY" || fail=1
+          exit $fail

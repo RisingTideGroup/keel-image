@@ -1,0 +1,198 @@
+# Tests, builds, scans and end-to-end tests the Rising Tide Keel image. Only on rtg/main,
+# and only after all of that passes, is it published:
+#   ghcr.io/<owner>/keel-image:<KEEL_VERSION>-rtg.<RTG_REVISION>   (rtg/version.env)
+# There is no "latest", and a published version is never overwritten: without a version
+# bump the run tests everything and publishes nothing.
+#
+# Pull requests run everything except e2e-private and publish. Those two (rtg/main only)
+# hold a token that can write packages; publish runs none of this repo's code.
+name: Build
+
+on:
+  push:
+    branches: [rtg/main]
+  pull_request:
+    branches: [rtg/main]
+  workflow_dispatch:
+
+concurrency:
+  group: rtg-build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  # Release binaries pinned by SHA-256 (no third-party Actions).
+  TRIVY_VERSION: "0.76.1"
+  TRIVY_SHA256: "c7cbe3137fb8a48a17574bede3dd6beb16742d1e9772929940fc90082c39d9c0"
+  KIND_VERSION: "v0.33.0"
+  KIND_SHA256: "aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Go version the Dockerfile builds with
+        run: |
+          gov=$(grep -oE '^FROM golang:[0-9]+\.[0-9]+\.[0-9]+' Dockerfile | cut -d: -f2)
+          [[ "$gov" =~ ^[0-9.]+$ ]] || { echo "::error::no golang stage in Dockerfile"; exit 1; }
+          echo "GOV=$gov" >> "$GITHUB_ENV"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GOV }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: go.mod is tidy
+        run: go mod tidy -diff
+      - name: Unit tests
+        run: rtg/test.sh
+      - name: Accepted findings are valid; npm audit (moderate or higher fails)
+        run: |
+          (cd ui && npm audit --json > "$RUNNER_TEMP/audit.json") || true
+          python3 rtg/exceptions.py npm "$RUNNER_TEMP/audit.json"
+
+  image:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.names.outputs.version }}
+      image: ${{ steps.names.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Names
+        id: names
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -a; . rtg/version.env; set +a
+          version="$KEEL_VERSION-rtg.$RTG_REVISION"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rtg\.[0-9]+$ ]] || { echo "::error::bad version $version"; exit 1; }
+          image="ghcr.io/$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')/keel-image"
+          { echo "version=$version"; echo "image=$image"; } | tee -a "$GITHUB_OUTPUT"
+          echo "REF=$image:$version" >> "$GITHUB_ENV"
+          echo "DATE=$(git log -1 --format=%cI)" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          push: false
+          tags: ${{ env.REF }}
+          build-args: |
+            VERSION=${{ steps.names.outputs.version }}
+            REVISION=${{ github.sha }}
+            BUILD_DATE=${{ env.DATE }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.names.outputs.version }}
+            org.opencontainers.image.licenses=MPL-2.0
+      - name: Runs as UID/GID 666 and has no removed modules
+        run: |
+          [ "$(docker run --rm --entrypoint id "$REF" -u):$(docker run --rm --entrypoint id "$REF" -g)" = 666:666 ] || { echo "::error::not UID/GID 666"; exit 1; }
+          id=$(docker create "$REF"); docker cp "$id:/bin/keel" "$RUNNER_TEMP/keel"; docker rm "$id" >/dev/null
+          go version -m "$RUNNER_TEMP/keel" | tee modules.txt
+          ! grep -E 'helm\.sh|slack-go|github\.com/docker/|distribution/distribution|containerd' modules.txt || { echo "::error::a removed module is back"; exit 1; }
+      - name: Install Trivy (pinned binary)
+        run: |
+          bin="$RUNNER_TEMP/trivy"; mkdir -p "$bin"
+          curl -sSfL -o "$bin/trivy.tgz" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  $bin/trivy.tgz" | sha256sum -c -
+          tar -xzf "$bin/trivy.tgz" -C "$bin" trivy
+          echo "$bin" >> "$GITHUB_PATH"
+      - name: Trivy (MEDIUM or higher fails, unless listed in rtg/exceptions.yaml)
+        run: |
+          python3 rtg/exceptions.py trivyignore "$RUNNER_TEMP/ignore.yaml"
+          trivy image --image-src docker --scanners vuln --severity MEDIUM,HIGH,CRITICAL \
+            --ignorefile "$RUNNER_TEMP/ignore.yaml" --show-suppressed --exit-code 1 "$REF"
+      - name: Save the image for the next jobs
+        run: docker save "$REF" | gzip > "$RUNNER_TEMP/image.tar.gz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image
+          path: ${{ runner.temp }}/image.tar.gz
+          retention-days: 1
+
+  # A kind cluster with a local registry that needs a password.
+  e2e:
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {name: image, path: "${{ runner.temp }}"}
+      - &kind
+        name: Load the image, install kind (pinned binary)
+        run: |
+          gunzip -c "$RUNNER_TEMP/image.tar.gz" | docker load
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -sSfL -o "$RUNNER_TEMP/bin/kind" "https://github.com/kubernetes-sigs/kind/releases/download/${KIND_VERSION}/kind-linux-amd64"
+          echo "${KIND_SHA256}  $RUNNER_TEMP/bin/kind" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/bin/kind"; echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: End-to-end test
+        run: rtg/e2e.sh "${{ needs.image.outputs.image }}:${{ needs.image.outputs.version }}"
+
+  # The same test against a private GHCR package, as on our clusters.
+  e2e-private:
+    needs: image
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/rtg/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {name: image, path: "${{ runner.temp }}"}
+      - *kind
+      - name: End-to-end test
+        env:
+          TEST_REPO: ${{ needs.image.outputs.image }}-e2e
+          REG_USER: ${{ github.actor }}
+          REG_PASS: ${{ secrets.GITHUB_TOKEN }}
+        run: rtg/e2e.sh "${{ needs.image.outputs.image }}:${{ needs.image.outputs.version }}"
+
+  publish:
+    needs: [test, image, e2e, e2e-private]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/rtg/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      REF: ${{ needs.image.outputs.image }}:${{ needs.image.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {name: image, path: "${{ runner.temp }}"}
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish, unless this version exists
+        run: |
+          set -euo pipefail
+          if out=$(docker manifest inspect "$REF" 2>&1); then
+            echo "$REF is already published; raise RTG_REVISION in rtg/version.env to publish a new image." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # Only "not there" may lead to a push; any other error must not overwrite a version.
+          grep -qiE 'manifest unknown|not found|name unknown' <<<"$out" || { echo "::error::cannot tell whether $REF exists: $out"; exit 1; }
+          gunzip -c "$RUNNER_TEMP/image.tar.gz" | docker load
+          docker push "$REF" | tee push.log
+          digest=$(grep -oE 'sha256:[0-9a-f]{64}' push.log | tail -1)
+          printf '## Published\n\n`%s@%s`\n' "$REF" "$digest" | tee -a "$GITHUB_STEP_SUMMARY"
