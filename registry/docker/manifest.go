@@ -8,8 +8,7 @@ import (
 	"net/http"
 	"strings"
 
-	manifestlist "github.com/distribution/distribution/v3/manifest/manifestlist"
-	manifestv2 "github.com/distribution/distribution/v3/manifest/schema2"
+	"github.com/keel-hq/keel/internal/mediatype"
 	"github.com/opencontainers/go-digest"
 	oci "github.com/opencontainers/image-spec/specs-go/v1"
 )
@@ -84,7 +83,7 @@ func (r *Registry) ManifestDigests(repository, reference string) ([]string, erro
 		mediaType = parsed
 	}
 	switch mediaType {
-	case manifestlist.MediaTypeManifestList, oci.MediaTypeImageIndex:
+	case mediatype.MediaTypeManifestList, oci.MediaTypeImageIndex:
 		var index oci.Index
 		if err := json.Unmarshal(body, &index); err != nil {
 			return nil, fmt.Errorf("decode image index: %w", err)
@@ -107,7 +106,7 @@ func (r *Registry) request(method string, url string) (*http.Response, error) {
 		return nil, err
 	}
 
-	req.Header.Set("Accept", strings.Join([]string{manifestlist.MediaTypeManifestList, manifestv2.MediaTypeManifest, oci.MediaTypeImageIndex, oci.MediaTypeImageManifest}, ","))
+	req.Header.Set("Accept", strings.Join([]string{mediatype.MediaTypeManifestList, mediatype.MediaTypeManifest, oci.MediaTypeImageIndex, oci.MediaTypeImageManifest}, ","))
 	resp, err := r.Client.Do(req)
 	if err != nil {
 		return nil, err

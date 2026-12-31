@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	drc "github.com/rusenask/docker-registry-client/registry"
+	drc "github.com/keel-hq/keel/internal/registryauth"
 )
 
 type LogfCallback func(format string, args ...interface{})

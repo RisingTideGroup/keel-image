@@ -7,8 +7,7 @@ import (
 	"reflect"
 	"testing"
 
-	manifestlist "github.com/distribution/distribution/v3/manifest/manifestlist"
-	manifestv2 "github.com/distribution/distribution/v3/manifest/schema2"
+	"github.com/keel-hq/keel/internal/mediatype"
 	"github.com/opencontainers/go-digest"
 	oci "github.com/opencontainers/image-spec/specs-go/v1"
 )
@@ -31,7 +30,7 @@ func TestManifestDigests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	manifestBody, err := json.Marshal(oci.Manifest{MediaType: manifestv2.MediaTypeManifest})
+	manifestBody, err := json.Marshal(oci.Manifest{MediaType: mediatype.MediaTypeManifest})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,16 +38,16 @@ func TestManifestDigests(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v2/example/image/manifests/multi":
-			w.Header().Set("Content-Type", manifestlist.MediaTypeManifestList+"; charset=utf-8")
+			w.Header().Set("Content-Type", mediatype.MediaTypeManifestList+"; charset=utf-8")
 			w.Header().Set("Docker-Content-Digest", indexDigest)
 			_, _ = w.Write(indexBody)
 		case "/v2/example/image/manifests/single":
-			w.Header().Set("Content-Type", manifestv2.MediaTypeManifest)
+			w.Header().Set("Content-Type", mediatype.MediaTypeManifest)
 			w.Header().Set("Docker-Content-Digest", manifestDigest)
 			_, _ = w.Write(manifestBody)
 		case "/v2/example/image/manifests/unsigned":
 			// registries are allowed to omit the digest header
-			w.Header().Set("Content-Type", manifestv2.MediaTypeManifest)
+			w.Header().Set("Content-Type", mediatype.MediaTypeManifest)
 			_, _ = w.Write(manifestBody)
 		default:
 			w.WriteHeader(http.StatusNotFound)

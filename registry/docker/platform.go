@@ -7,8 +7,7 @@ import (
 	"mime"
 	"net/http"
 
-	manifestlist "github.com/distribution/distribution/v3/manifest/manifestlist"
-	manifestv2 "github.com/distribution/distribution/v3/manifest/schema2"
+	"github.com/keel-hq/keel/internal/mediatype"
 	"github.com/keel-hq/keel/types"
 	oci "github.com/opencontainers/image-spec/specs-go/v1"
 )
@@ -36,7 +35,7 @@ func (r *Registry) ManifestPlatforms(repository, reference string) ([]types.Plat
 	}
 
 	switch mediaType {
-	case manifestlist.MediaTypeManifestList, oci.MediaTypeImageIndex:
+	case mediatype.MediaTypeManifestList, oci.MediaTypeImageIndex:
 		var index oci.Index
 		if err := json.Unmarshal(body, &index); err != nil {
 			return nil, fmt.Errorf("decode image index: %w", err)
@@ -57,7 +56,7 @@ func (r *Registry) ManifestPlatforms(repository, reference string) ([]types.Plat
 		}
 		return platforms, nil
 
-	case manifestv2.MediaTypeManifest, oci.MediaTypeImageManifest:
+	case mediatype.MediaTypeManifest, oci.MediaTypeImageManifest:
 		var manifest oci.Manifest
 		if err := json.Unmarshal(body, &manifest); err != nil {
 			return nil, fmt.Errorf("decode image manifest: %w", err)

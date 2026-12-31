@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	manifestV2 "github.com/distribution/distribution/v3/manifest/schema2"
+	"github.com/keel-hq/keel/internal/mediatype"
 )
 
 func TestGetDigest(t *testing.T) {
@@ -16,7 +16,7 @@ func TestGetDigest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create request: %s", err)
 	}
-	req.Header.Set("Accept", manifestV2.MediaTypeManifest)
+	req.Header.Set("Accept", mediatype.MediaTypeManifest)
 
 	client := &http.Client{}
 	resp, err := client.Do(req)

@@ -7,8 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	manifestlist "github.com/distribution/distribution/v3/manifest/manifestlist"
-	manifestv2 "github.com/distribution/distribution/v3/manifest/schema2"
+	"github.com/keel-hq/keel/internal/mediatype"
 	"github.com/keel-hq/keel/types"
 	"github.com/opencontainers/go-digest"
 	oci "github.com/opencontainers/image-spec/specs-go/v1"
@@ -23,7 +22,7 @@ func TestManifestPlatformsRegistryFixture(t *testing.T) {
 
 	manifest := func(configDigest string) []byte {
 		body, err := json.Marshal(oci.Manifest{
-			MediaType: manifestv2.MediaTypeManifest,
+			MediaType: mediatype.MediaTypeManifest,
 			Config: oci.Descriptor{
 				MediaType: oci.MediaTypeImageConfig,
 				Digest:    digest.Digest(configDigest),
@@ -46,18 +45,18 @@ func TestManifestPlatformsRegistryFixture(t *testing.T) {
 	}
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/v2/example/image/manifests/multi" && !strings.Contains(r.Header.Get("Accept"), manifestlist.MediaTypeManifestList) {
+		if r.URL.Path == "/v2/example/image/manifests/multi" && !strings.Contains(r.Header.Get("Accept"), mediatype.MediaTypeManifestList) {
 			t.Error("manifest request did not advertise Docker manifest-list support")
 		}
 		switch r.URL.Path {
 		case "/v2/example/image/manifests/amd64":
-			w.Header().Set("Content-Type", manifestv2.MediaTypeManifest)
+			w.Header().Set("Content-Type", mediatype.MediaTypeManifest)
 			_, _ = w.Write(manifest(amd64Digest))
 		case "/v2/example/image/manifests/armhf":
-			w.Header().Set("Content-Type", manifestv2.MediaTypeManifest)
+			w.Header().Set("Content-Type", mediatype.MediaTypeManifest)
 			_, _ = w.Write(manifest(armDigest))
 		case "/v2/example/image/manifests/multi":
-			w.Header().Set("Content-Type", manifestlist.MediaTypeManifestList)
+			w.Header().Set("Content-Type", mediatype.MediaTypeManifestList)
 			_, _ = w.Write(indexBody)
 		case "/v2/example/image/manifests/oci-multi":
 			w.Header().Set("Content-Type", oci.MediaTypeImageIndex)
@@ -69,7 +68,7 @@ func TestManifestPlatformsRegistryFixture(t *testing.T) {
 			w.Header().Set("Content-Type", oci.MediaTypeImageIndex)
 			_, _ = w.Write([]byte(`{"schemaVersion":2,"manifests":[{}]}`))
 		case "/v2/example/image/manifests/missing-config-platform":
-			w.Header().Set("Content-Type", manifestv2.MediaTypeManifest)
+			w.Header().Set("Content-Type", mediatype.MediaTypeManifest)
 			_, _ = w.Write(manifest(missingDigest))
 		case "/v2/example/image/manifests/schema1":
 			w.Header().Set("Content-Type", "application/vnd.docker.distribution.manifest.v1+json")
