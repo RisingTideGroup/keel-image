@@ -29,38 +29,22 @@ import (
 	"github.com/keel-hq/keel/internal/k8s"
 	"github.com/keel-hq/keel/internal/workgroup"
 	"github.com/keel-hq/keel/provider"
-	"github.com/keel-hq/keel/provider/helm3"
 	"github.com/keel-hq/keel/provider/kubernetes"
 	"github.com/keel-hq/keel/registry"
 	"github.com/keel-hq/keel/secrets"
 	"github.com/keel-hq/keel/trigger/poll"
-	"github.com/keel-hq/keel/trigger/pubsub"
 	"github.com/keel-hq/keel/types"
 	"github.com/keel-hq/keel/version"
 
 	// notification extensions
 	"github.com/keel-hq/keel/extension/notification/auditor"
-	_ "github.com/keel-hq/keel/extension/notification/discord"
-	_ "github.com/keel-hq/keel/extension/notification/hipchat"
-	_ "github.com/keel-hq/keel/extension/notification/mail"
-	_ "github.com/keel-hq/keel/extension/notification/mattermost"
-	_ "github.com/keel-hq/keel/extension/notification/shoutrrr"
-	_ "github.com/keel-hq/keel/extension/notification/slack"
-	_ "github.com/keel-hq/keel/extension/notification/teams"
-	_ "github.com/keel-hq/keel/extension/notification/webhook"
 
 	// credentials helpers
-	_ "github.com/keel-hq/keel/extension/credentialshelper/aws"
-	_ "github.com/keel-hq/keel/extension/credentialshelper/gcr"
 	secretsCredentialsHelper "github.com/keel-hq/keel/extension/credentialshelper/secrets"
 
 	// bots
-	_ "github.com/keel-hq/keel/bot/hipchat"
-	_ "github.com/keel-hq/keel/bot/slack"
 
 	log "github.com/sirupsen/logrus"
-	// importing to ensure correct dependencies
-	_ "helm.sh/helm/v3/pkg/action"
 )
 
 const (
@@ -326,7 +310,6 @@ type ProviderOpts struct {
 func setupProviders(opts *ProviderOpts) (providers provider.Providers) {
 	var enabledProviders []provider.Provider
 	platformResolver := k8s.NewPlatformResolver(opts.k8sImplementer)
-	runningDigestResolver := k8s.NewRunningDigestResolver(opts.k8sImplementer)
 
 	k8sProvider, err := kubernetes.NewProvider(opts.k8sImplementer, opts.sender, opts.approvalsManager, opts.grc, platformResolver)
 	if err != nil {
@@ -344,23 +327,6 @@ func setupProviders(opts *ProviderOpts) (providers provider.Providers) {
 	}()
 
 	enabledProviders = append(enabledProviders, k8sProvider)
-
-	if opts.appConfig.Providers.Helm3 {
-		helm3Implementer := helm3.NewHelm3Implementer()
-		helm3Provider := helm3.NewProvider(helm3Implementer, opts.sender, opts.approvalsManager, helm3.WithWorkloadPlatforms(platformResolver, opts.grc), helm3.WithRunningDigests(runningDigestResolver))
-
-		go func() {
-			err := helm3Provider.Start()
-			if err != nil {
-				log.WithFields(log.Fields{
-					"error": err,
-				}).Fatal("helm3 provider stopped with an error")
-			}
-		}()
-
-		enabledProviders = append(enabledProviders, helm3Provider)
-
-	}
 
 	providers = provider.New(enabledProviders, opts.approvalsManager)
 
@@ -423,29 +389,6 @@ func setupTriggers(ctx context.Context, opts *TriggerOpts) (teardown func()) {
 			}).Fatal("trigger server stopped")
 		}
 	}()
-
-	// checking whether pubsub (GCR) trigger is enabled
-	if opts.appConfig.Trigger.PubSub {
-		projectID := opts.appConfig.Trigger.ProjectID
-		if projectID == "" {
-			log.Fatalf("main.setupTriggers: project ID env variable not set")
-			return
-		}
-
-		ps, err := pubsub.NewPubsubSubscriber(&pubsub.Opts{
-			ProjectID: projectID,
-			Providers: opts.providers,
-		})
-		if err != nil {
-			log.WithFields(log.Fields{
-				"error": err,
-			}).Fatal("main.setupTriggers: failed to create gcloud pubsub subscriber")
-			return
-		}
-
-		subManager := pubsub.NewDefaultManager(opts.appConfig.Trigger.ClusterName, projectID, opts.providers, ps)
-		go subManager.Start(ctx)
-	}
 
 	if opts.appConfig.Trigger.Poll {
 
