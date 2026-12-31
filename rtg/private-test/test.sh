@@ -27,11 +27,15 @@ kubectl -n keel patch deploy keel --subresource=status -p '{"status":{"replicas"
 bash controllers.sh >controllers.log 2>&1 & pids+=($!)
 POLL_SCAN_INTERVAL=5s XDG_DATA_HOME=. UI_DIR=none INSECURE_REGISTRY=true BASIC_AUTH_USER=a BASIC_AUTH_PASSWORD=pw AUTHENTICATED_WEBHOOKS=true "$keel" --no-incluster --kubeconfig keel.kc >keel.log 2>&1 & pids+=($!)
 
+logs() { for f in keel.log controllers.log reg.log api.log; do echo "--- $f"; tail -n 15 $f | cut -c1-400; done; }
+for _ in $(seq 30); do curl -sf http://127.0.0.1:9300/healthz >/dev/null && break; sleep 1; done
+curl -sf http://127.0.0.1:9300/healthz >/dev/null || { echo 'FAILED: Keel does not start'; logs; exit 1; }
+
 run() { "$shell" -NoProfile -ExecutionPolicy RemoteSigned -File test-run.ps1 "$@" 2>&1 | tr -d '\r' | tee run.log; }
 expect() { # expect WHAT TEXT ARGUMENTS...
   local what=$1 text=$2; shift 2; echo "=== $what"
   run "$@"
-  grep -qF -- "$text" run.log || { echo "FAILED: $what: expected '$text'"; tail -5 keel.log controllers.log reg.log api.log; exit 1; }
+  grep -qF -- "$text" run.log || { echo "FAILED: $what: expected '$text'"; logs; exit 1; }
 }
 expect 'a public image is refused' 'is public, so it would prove nothing' localhost:5001/acme/pub:main
 expect 'an image without a tag is refused' 'is not like' localhost:5001/acme/app
