@@ -115,8 +115,9 @@ func TestConditionalRouteAndWebhookAuthentication(t *testing.T) {
 		{"admin route requires authorization", true, false, http.MethodGet, "/v1/approvals", "", http.StatusUnauthorized},
 		{"native webhook is open by default", true, false, http.MethodPost, "/v1/webhooks/native", `{}`, http.StatusBadRequest},
 		{"native webhook can require authorization", true, true, http.MethodPost, "/v1/webhooks/native", `{}`, http.StatusUnauthorized},
-		{"registry webhook never requires authorization", true, true, http.MethodPost, "/v1/webhooks/registry", `{}`, http.StatusOK},
-		{"registry malformed payload remains a bad request", true, true, http.MethodPost, "/v1/webhooks/registry", `{`, http.StatusBadRequest},
+		{"registry webhook is open by default", true, false, http.MethodPost, "/v1/webhooks/registry", `{}`, http.StatusOK},
+		{"registry webhook can require authorization", true, true, http.MethodPost, "/v1/webhooks/registry", `{}`, http.StatusUnauthorized},
+		{"registry malformed payload remains a bad request", true, false, http.MethodPost, "/v1/webhooks/registry", `{`, http.StatusBadRequest},
 	}
 
 	for _, tt := range tests {

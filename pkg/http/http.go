@@ -221,7 +221,7 @@ func (s *TriggerServer) registerWebhookRoutes(mux *mux.Router) {
 		// Docker registry notifications, used by Docker, Gitlab, Harbor
 		// https://docs.docker.com/registry/notifications/
 		//https://docs.gitlab.com/ee/administration/container_registry.html#configure-container-registry-notifications
-		mux.HandleFunc("/v1/webhooks/registry", s.registryNotificationHandler).Methods("POST", "OPTIONS")
+		mux.HandleFunc("/v1/webhooks/registry", s.requireAdminAuthorization(s.registryNotificationHandler)).Methods("POST", "OPTIONS")
 	} else {
 		mux.HandleFunc("/v1/webhooks/native", s.nativeHandler).Methods("POST", "OPTIONS")
 		mux.HandleFunc("/v1/webhooks/dockerhub", s.dockerHubHandler).Methods("POST", "OPTIONS")

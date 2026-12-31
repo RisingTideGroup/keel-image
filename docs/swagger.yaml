@@ -649,7 +649,7 @@ info:
   contact: {}
   description: HTTP API exposed by Keel. Admin routes are registered only when an
     authenticator is enabled. Provider webhooks require Basic or Bearer authorization
-    only when authenticated webhooks are enabled; the registry webhook is always unauthenticated.
+    only when authenticated webhooks are enabled.
   title: Keel HTTP API
   version: "1.0"
 paths:
@@ -1386,8 +1386,8 @@ paths:
     post:
       consumes:
       - application/json
-      description: Processes push events with tags. This endpoint is always unauthenticated,
-        including when authenticatedWebhooks is enabled.
+      description: Processes push events with tags. Requires Basic or Bearer authorization
+        only when authenticatedWebhooks is enabled.
       operationId: receiveRegistryWebhook
       parameters:
       - description: Docker Registry notification
@@ -1401,6 +1401,13 @@ paths:
           description: Accepted
         "400":
           description: Malformed payload
+        "401":
+          description: Unauthorized when authenticated webhooks are enabled
+          schema:
+            type: string
+      security:
+      - BasicAuth: []
+      - BearerAuth: []
       summary: Receive a Docker Registry webhook
       tags:
       - Webhooks

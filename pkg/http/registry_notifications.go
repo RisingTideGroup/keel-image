@@ -106,13 +106,16 @@ type RegistrySource struct {
 
 // registryNotificationHandler accepts Docker Registry notifications.
 // @Summary Receive a Docker Registry webhook
-// @Description Processes push events with tags. This endpoint is always unauthenticated, including when authenticatedWebhooks is enabled.
+// @Description Processes push events with tags. Requires Basic or Bearer authorization only when authenticatedWebhooks is enabled.
 // @Tags Webhooks
 // @ID receiveRegistryWebhook
 // @Accept json
+// @Security BasicAuth
+// @Security BearerAuth
 // @Param body body RegistryNotification true "Docker Registry notification"
 // @Success 200 "Accepted"
 // @Failure 400 "Malformed payload"
+// @Failure 401 {string} string "Unauthorized when authenticated webhooks are enabled"
 // @Router /v1/webhooks/registry [post]
 func (s *TriggerServer) registryNotificationHandler(resp http.ResponseWriter, req *http.Request) {
 	rn := RegistryNotification{}
