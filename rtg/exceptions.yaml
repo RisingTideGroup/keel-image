@@ -1,0 +1,7 @@
+# Scan findings we accept for now. The build fails if an entry has no reason, has no
+# expiry date, expires more than 90 days ahead, or has expired. Example:
+#   - id: CVE-2026-12345
+#     reason: No fixed release yet; the affected code is not reachable because ...
+#     expires: 2027-03-01
+image: []
+npm: []

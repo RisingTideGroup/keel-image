@@ -1,4 +1,4 @@
-FROM golang:1.26.5-alpine@sha256:0178a641fbb4858c5f1b48e34bdaabe0350a330a1b1149aabd498d0699ff5fb2 AS go-build
+FROM golang:1.27.5-alpine3.25@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS go-build
 ARG TARGETOS
 ARG TARGETARCH
 ARG TARGETVARIANT
@@ -17,25 +17,26 @@ RUN git config --global --add safe.directory /go/src/github.com/keel-hq/keel && 
     EFFECTIVE_VERSION=${VERSION:-$(git describe --tags --abbrev=0 2>/dev/null || echo "dev")} && \
     EFFECTIVE_BUILD_DATE=${BUILD_DATE:-$(date -u +%Y-%m-%dT%H%M%SZ)} && \
     CGO_ENABLED=1 GOOS=${TARGETOS} GOARCH=${TARGETARCH} GOARM=${TARGETVARIANT#v} \
-    go build -a -tags netgo \
+    go build -trimpath -tags netgo \
     -ldflags "-w -s -linkmode external -extldflags '-static' -X github.com/keel-hq/keel/version.Version=${EFFECTIVE_VERSION} -X github.com/keel-hq/keel/version.Revision=${EFFECTIVE_REVISION} -X github.com/keel-hq/keel/version.BuildDate=${EFFECTIVE_BUILD_DATE}" \
     -o /go/bin/keel ./cmd/keel
 
 ARG BUILDPLATFORM
-FROM --platform=$BUILDPLATFORM node:24.11.0-alpine@sha256:f36fed0b2129a8492535e2853c64fbdbd2d29dc1219ee3217023ca48aebd3787 AS ui-build
+FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS ui-build
 WORKDIR /app
 COPY ui/package.json ui/package-lock.json /app/
-RUN npm ci
+RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY ui /app
 RUN npm run typecheck && npm run lint && npm test && npm run build
 
-FROM alpine:3.20.3@sha256:1e42bbe2508154c9126d48c2b8a75420c3544343bf86fd041fb7527e017a4b4a
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 ARG USERNAME=keel
 ARG USER_ID=666
 ARG GROUP_ID=$USER_ID
 ARG TARGETARCH
 
-RUN apk --no-cache add ca-certificates
+# The base image is pinned, so apply the Alpine updates released since.
+RUN apk --no-cache upgrade && apk --no-cache add ca-certificates
 RUN addgroup --gid $GROUP_ID $USERNAME \
     && adduser --home /data --ingroup $USERNAME --disabled-password --uid $USER_ID $USERNAME \
     && mkdir -p /data /run/secrets/kubernetes.io \
