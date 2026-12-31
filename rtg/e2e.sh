@@ -75,7 +75,7 @@ done
 if [ "$insecure" = false ]; then
   repo=${TEST_REPO#*/}
   token=$(curl -s "https://ghcr.io/token?scope=repository:$repo:pull&service=ghcr.io" | jq -r '.token // empty')
-  code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" "https://ghcr.io/v2/$repo/manifests/by-poll")
+  code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" "https://ghcr.io/v2/$repo/tags/list")
   if [ "$code" != 200 ]; then say "$TEST_REPO is private: an anonymous read gets HTTP $code"
   elif [ -n "${REQUIRE_PRIVATE:-}" ]; then die "$TEST_REPO is public; this run needs a private package"
   else say "$TEST_REPO is public: this run covers signing in to GHCR, not private access"; fi
