@@ -6,6 +6,13 @@ orig=json.dumps({'schemaVersion':2,'mediaType':M,'config':{'mediaType':'applicat
 tags={('acme/app','main'):orig,('acme/pub','main'):orig}
 class H(http.server.BaseHTTPRequestHandler):
     protocol_version='HTTP/1.1'
+    def handle_one_request(s):
+        # Keel tries https first. Answer that like a real http server, so that it goes on with http.
+        try: first=s.rfile.peek(1)[:1]
+        except ConnectionError: first=b''
+        if first==b'\x16':
+            s.wfile.write(b'HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'); s.close_connection=True
+        else: super().handle_one_request()
     def out(s,c,b=b'',h={}):
         s.send_response(c)
         for k,v in h.items(): s.send_header(k,v)
