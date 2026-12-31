@@ -4,7 +4,7 @@
 # There is no "latest", and a published version is never overwritten: without a version
 # bump the run tests everything and publishes nothing.
 #
-# Pull requests run everything except e2e-private and publish. Those two (rtg/main only)
+# Pull requests run everything except e2e-ghcr and publish. Those two (rtg/main only)
 # hold a token that can write packages; publish runs none of this repo's code.
 name: Build
 
@@ -143,8 +143,9 @@ jobs:
       - name: End-to-end test
         run: rtg/e2e.sh "${{ needs.image.outputs.image }}:${{ needs.image.outputs.version }}"
 
-  # The same test against a private GHCR package, as on our clusters.
-  e2e-private:
+  # The same test against GHCR. A package published from a public repo is public, so this
+  # covers signing in to GHCR but not private access (REQUIRE_PRIVATE=1 in rtg/e2e.sh does).
+  e2e-ghcr:
     needs: image
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/rtg/main'
     runs-on: ubuntu-latest
@@ -167,7 +168,7 @@ jobs:
         run: rtg/e2e.sh "${{ needs.image.outputs.image }}:${{ needs.image.outputs.version }}"
 
   publish:
-    needs: [test, image, e2e, e2e-private]
+    needs: [test, image, e2e, e2e-ghcr]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/rtg/main'
     runs-on: ubuntu-latest
     permissions:
