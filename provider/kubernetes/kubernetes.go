@@ -150,6 +150,7 @@ type Provider struct {
 	implementer    Implementer
 	platforms      *k8s.PlatformResolver
 	runningDigests *k8s.RunningDigestResolver
+	recentDeploys  recentDeploys
 
 	sender notification.Sender
 
@@ -597,6 +598,10 @@ func (p *Provider) applyPlan(plan *UpdatePlan) *k8s.GenericResource {
 		return nil
 	}
 
+	if plan.Image != "" {
+		p.recentDeploys.add(resource.Identifier, plan.Image, plan.NewDigest)
+	}
+
 	if err := p.updateComplete(plan); err != nil {
 		log.WithFields(log.Fields{
 			"error":     err,
@@ -697,6 +702,7 @@ func (p *Provider) createUpdatePlansForTrigger(repo *types.Repository, triggerNa
 			continue
 		}
 
+		p.refreshDeployedDigests(resource, repo)
 		updated, shouldUpdateDeployment, err := checkForUpdate(plc, repo, resource)
 		if err != nil {
 			log.WithFields(log.Fields{

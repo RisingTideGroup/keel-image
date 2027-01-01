@@ -280,12 +280,5 @@ func recordDeployedDigest(resource *k8s.GenericResource, plan *UpdatePlan) {
 	} else {
 		digests[plan.Image] = plan.NewDigest
 	}
-	annotations := resource.GetAnnotations()
-	if len(digests) == 0 {
-		delete(annotations, types.KeelDigestsAnnotation)
-	} else {
-		encoded, _ := json.Marshal(digests)
-		annotations[types.KeelDigestsAnnotation] = string(encoded)
-	}
-	resource.SetAnnotations(annotations)
+	setDeployedDigests(resource, digests)
 }

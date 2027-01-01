@@ -33,6 +33,7 @@ import (
 	"github.com/keel-hq/keel/registry"
 	"github.com/keel-hq/keel/secrets"
 	"github.com/keel-hq/keel/trigger/poll"
+	"github.com/keel-hq/keel/trigger/webhook"
 	"github.com/keel-hq/keel/types"
 	"github.com/keel-hq/keel/version"
 
@@ -355,12 +356,14 @@ func setupTriggers(ctx context.Context, opts *TriggerOpts) (teardown func()) {
 		Secret:   []byte(opts.appConfig.Auth.TokenSecret),
 	})
 
+	registryClient := registry.New()
+
 	// setting up generic http webhook server
 	whs := http.NewTriggerServer(&http.Opts{
 		Port:                  types.KeelDefaultPort,
 		GRC:                   opts.grc,
 		KubernetesClient:      opts.k8sClient,
-		Providers:             opts.providers,
+		Providers:             webhook.New(opts.providers, registryClient),
 		ApprovalManager:       opts.approvalsManager,
 		Store:                 opts.store,
 		Authenticator:         authenticator,
@@ -391,8 +394,6 @@ func setupTriggers(ctx context.Context, opts *TriggerOpts) (teardown func()) {
 	}()
 
 	if opts.appConfig.Trigger.Poll {
-
-		registryClient := registry.New()
 		watcher := poll.NewRepositoryWatcher(opts.providers, registryClient)
 		pollManager := poll.NewPollManager(opts.providers, watcher, opts.appConfig.Trigger.PollScanInterval)
 

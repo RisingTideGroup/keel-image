@@ -111,7 +111,7 @@ func (s *TriggerServer) githubHandler(resp http.ResponseWriter, req *http.Reques
 	// events can be classified as 'X-GitHub-Event' in Request Header.
 	hookEvent := req.Header.Get("X-GitHub-Event")
 
-	var imageName, imageTag string
+	var imageName, imageTag, imageDigest string
 
 	switch hookEvent {
 	case "package":
@@ -152,6 +152,7 @@ func (s *TriggerServer) githubHandler(resp http.ResponseWriter, req *http.Reques
 			"/",
 		)
 		imageTag = payload.Package.PackageVersion.ContainerMetadata.Tag.Name
+		imageDigest = payload.Package.PackageVersion.ContainerMetadata.Tag.Digest
 
 		break
 
@@ -203,6 +204,7 @@ func (s *TriggerServer) githubHandler(resp http.ResponseWriter, req *http.Reques
 	event.TriggerName = "github"
 	event.Repository.Name = imageName
 	event.Repository.Tag = imageTag
+	event.Repository.Digest = imageDigest
 
 	s.trigger(event)
 
