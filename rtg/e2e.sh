@@ -3,7 +3,8 @@
 #
 # Checks that Keel, run as rtg/e2e/keel.yaml runs it, rolls a Deployment when its tag moves:
 # once through the authenticated webhook and once through the 5-minute poll, reading a
-# private registry with the Deployment's own pull secret. Bad credentials are rejected.
+# private registry with the Deployment's own pull secret. Bad credentials are rejected, and
+# a release announced by several webhooks and then found by the poll rolls out once.
 #
 # TEST_REPO, REG_USER and REG_PASS name a GHCR repository to push test images to; with
 # REQUIRE_PRIVATE=1 the run fails if it is public. Without them a local password-protected
@@ -123,11 +124,26 @@ sleep 5
 say "webhook: right password rolls the Deployment"
 [ "$(hook native "$body" -u "ci:$password")" = 200 ] || die "native webhook refused the right password"
 rolled by-webhook "$digest" 90 || die "by-webhook is not running $digest"
+[ "$(generation by-webhook)" = 2 ] || die "by-webhook was updated more than once"
+
+say "webhook without a digest, sent three times at once, rolls the Deployment once"
+digest=$(push 3 by-webhook); senders=()
+for _ in 1 2 3; do hook native "{\"name\":\"$TEST_REPO\",\"tag\":\"by-webhook\"}" -u "ci:$password" >/dev/null & senders+=($!); done
+wait "${senders[@]}"
+rolled by-webhook "$digest" 90 || die "by-webhook is not running $digest"
+[ "$(generation by-webhook)" = 3 ] || die "by-webhook was updated more than once"
+skips() { kubectl -n keel logs deploy/keel | grep 'already has this image digest' | grep -c 'name=by-webhook' || true; }
+skipped=$(skips)
 
 say "poll: moving the tag rolls the Deployment within the 5-minute schedule"
 digest=$(push 2 by-poll); push 2 not-allowed >/dev/null
 rolled by-poll "$digest" 400 || die "by-poll is not running $digest"
 echo "rolled $((SECONDS - started))s after watching began"
+
+say "poll after webhook: the release that the webhook rolled out is not rolled out again"
+for _ in $(seq 60); do [ "$(skips)" -gt "$skipped" ] && break; sleep 1; done
+[ "$(skips)" -gt "$skipped" ] || die "the poll did not look at by-webhook"
+[ "$(generation by-webhook)" = 3 ] || die "the poll restarted by-webhook"
 
 say "RBAC: a Deployment Keel may not update stays as it is"
 for _ in $(seq 60); do kubectl -n keel logs deploy/keel | grep -q 'not-allowed.*forbidden' && break; sleep 1; done

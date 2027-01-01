@@ -18,6 +18,13 @@ Versions are never overwritten and there is no `latest`. Deploy by version **and
 - **Changed:** `/v1/webhooks/registry` asks for credentials when `AUTHENTICATED_WEBHOOKS=true`,
   like the other webhooks.
 - **Fixed:** a changed `keel.sh/pollSchedule` no longer stops polling (upstream PR 956).
+- **Fixed:** one release restarts a workload once when webhook and poll are both on. Keel records
+  the image digest it deployed in `keel.sh/digests` and skips an event for the same digest
+  (upstream commit `fb371359`, after 0.22.4). Ours on top: a webhook without a digest gets it
+  from the registry, webhooks arriving together count as one, and a Deployment whose ready pods
+  all run the digest already is left alone. If the digest is unknown, or webhook and registry
+  disagree, the workload is updated. Sending a webhook again is therefore no longer a way to
+  restart a workload.
 - **Updated:** Go, Alpine, Node, and the Go and npm packages scanners flagged.
 
 `rtg/e2e/keel.yaml` is a complete example of running it locked down; CI deploys that file.
