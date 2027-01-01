@@ -107,6 +107,8 @@ type UpdatePlan struct {
 	// New digest taken from the event repository, empty when the trigger
 	// did not provide one
 	NewDigest string
+	// Image identifies the repository and tag to which NewDigest belongs.
+	Image string
 }
 
 func (p *UpdatePlan) String() string {
@@ -148,6 +150,7 @@ type Provider struct {
 	implementer    Implementer
 	platforms      *k8s.PlatformResolver
 	runningDigests *k8s.RunningDigestResolver
+	recentDeploys  recentDeploys
 
 	sender notification.Sender
 
@@ -567,6 +570,7 @@ func (p *Provider) applyPlan(plan *UpdatePlan) *k8s.GenericResource {
 	}
 
 	resource.SetAnnotations(annotations)
+	recordDeployedDigest(resource, plan)
 
 	err := p.implementer.Update(resource)
 	kubernetesVersionedUpdatesCounter.With(prometheus.Labels{"kubernetes": fmt.Sprintf("%s/%s", resource.Namespace, resource.Name)}).Inc()
@@ -592,6 +596,10 @@ func (p *Provider) applyPlan(plan *UpdatePlan) *k8s.GenericResource {
 		})
 
 		return nil
+	}
+
+	if plan.Image != "" {
+		p.recentDeploys.add(resource.Identifier, plan.Image, plan.NewDigest)
 	}
 
 	if err := p.updateComplete(plan); err != nil {
@@ -694,6 +702,7 @@ func (p *Provider) createUpdatePlansForTrigger(repo *types.Repository, triggerNa
 			continue
 		}
 
+		p.refreshDeployedDigests(resource, repo)
 		updated, shouldUpdateDeployment, err := checkForUpdate(plc, repo, resource)
 		if err != nil {
 			log.WithFields(log.Fields{

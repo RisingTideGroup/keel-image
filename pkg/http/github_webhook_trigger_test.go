@@ -403,4 +403,9 @@ func TestGithubContainerRegistryWebhookHandler(t *testing.T) {
 	if fp.submitted[0].Repository.Tag != "3.2.1" {
 		t.Errorf("expected 3.2.1 but got %s", fp.submitted[0].Repository.Tag)
 	}
+
+	const digest = "sha256:7d3848ba2f2e7f69bebb4b576e5fad0379b64a0b1512aee6ad0ec9e7c6319fed"
+	if fp.submitted[0].Repository.Digest != digest {
+		t.Errorf("expected %s but got %s", digest, fp.submitted[0].Repository.Digest)
+	}
 }
